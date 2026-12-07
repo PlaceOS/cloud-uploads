@@ -7,6 +7,7 @@ import {
     nextHashWorker,
     setApiRetries,
     setAppKey,
+    setQueryParams,
     setToken,
     setupHashWorkers,
 } from './function';
@@ -65,6 +66,7 @@ export function initUploads(options: UploadConfig = {}) {
     const {
         token,
         api_key,
+        query_params,
         worker_url = MD5_WORKER_URL,
         worker_options,
         simultaneous = 2,
@@ -83,6 +85,8 @@ export function initUploads(options: UploadConfig = {}) {
         setToken(token);
     }
     setApiRetries(retries);
+    // Not kept from an earlier call, so each call gives the full config
+    setQueryParams(query_params ?? {});
 
     // Configure manager settings
     configureUploadManager({

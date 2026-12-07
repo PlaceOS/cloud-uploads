@@ -13,6 +13,11 @@ export interface UploadDetails {
     file_mime?: string;
 }
 
+/** Query parameters, or a function that gives them for each request */
+export type QueryParams =
+    | Record<string, string>
+    | (() => Record<string, string>);
+
 export interface UploadSignature {
     verb: 'PUT' | 'GET' | 'PATCH' | 'POST';
     url: string;
@@ -74,6 +79,12 @@ export interface UploadConfig {
      * the credential resolved per request.
      */
     api_key?: string | (() => string);
+    /**
+     * Query parameters to add to every PlaceOS API call, such as the
+     * `organisation_id` of the selected organisation. Pass a function to have
+     * them resolved per request. Blob storage requests do not get them.
+     */
+    query_params?: QueryParams;
     /** Custom endpoint to apply to PlaceOS API calls */
     endpoint?: string;
     /** URL or path to the hash worker JS file */

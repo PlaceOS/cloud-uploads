@@ -3,6 +3,7 @@ import { Md5, ParallelHasher } from 'ts-md5';
 import { toQueryString } from '../helpers';
 import { Provider, providerByName } from './providers';
 import {
+    QueryParams,
     UploadDetails,
     UploadPartDetails,
     UploadResponse,
@@ -21,6 +22,7 @@ let _token: Credential = '';
 let _api_key: Credential = '';
 let _use_api_key = false;
 let _retries = RETRY_DELAYS.length;
+let _query_params: QueryParams = {};
 
 /** Failure of a PlaceOS uploads API call */
 export class UploadError extends Error {
@@ -59,6 +61,15 @@ export function setAppKey(key: Credential) {
     _use_api_key = true;
 }
 
+/**
+ * Set the query parameters to add to every PlaceOS API call, such as the
+ * `organisation_id` of the selected organisation. Blob storage requests do not
+ * get them.
+ */
+export function setQueryParams(params: QueryParams) {
+    _query_params = params;
+}
+
 /** Set how many times a failed API call is retried before giving up */
 export function setApiRetries(retries: number) {
     _retries = Math.max(0, retries);
@@ -66,6 +77,17 @@ export function setApiRetries(retries: number) {
 
 function resolveCredential(credential: Credential): string {
     return typeof credential === 'function' ? credential() : credential;
+}
+
+/**
+ * URL of a PlaceOS uploads API call, with the configured query parameters.
+ * The parameters of the call win over configured ones with the same name.
+ */
+function apiUrl(path = '', params: Record<string, unknown> = {}): string {
+    const configured =
+        typeof _query_params === 'function' ? _query_params() : _query_params;
+    const query = toQueryString({ ...configured, ...params });
+    return `${API_ENDPOINT}${path}${query ? `?${query}` : ''}`;
 }
 
 function authHeader(): Record<string, string> {
@@ -169,9 +191,8 @@ async function apiRequestJson<T>(
 
 /** Get the provider for an upload based on file details */
 export async function getProvider(details: UploadDetails): Promise<Provider> {
-    const query = toQueryString(details);
     const data = await apiRequestJson<{ residence: string }>(
-        `${API_ENDPOINT}/new?${query}`,
+        apiUrl('/new', { ...details }),
         { headers: { ...headers() } },
         'Upload provider lookup',
     );
@@ -185,7 +206,7 @@ export async function createNewUpload(
 ): Promise<Upload> {
     console.debug(`[UPLOADS] Creating upload for ${file.name}...`);
     const data = await apiRequestJson<UploadResponse>(
-        `${API_ENDPOINT}`,
+        apiUrl(),
         {
             method: 'POST',
             body: JSON.stringify(details),
@@ -248,7 +269,7 @@ export async function preparePart(
         `[UPLOADS] Starting upload ${upload_id}, initialising part ${part_id}...`,
     );
     const data = await apiRequestJson<UploadResponse>(
-        `${API_ENDPOINT}/${upload_id}?part=${part_id}&file_id=${encodeURIComponent(part_hash)}`,
+        apiUrl(`/${upload_id}`, { part: part_id, file_id: part_hash }),
         {
             method: 'PATCH',
             body: JSON.stringify({ resumable_id }),
@@ -271,7 +292,10 @@ export async function prepareNextPart(
     );
     console.debug(`[UPLOADS] Initialising next part ${next_part_id}...`);
     const data = await apiRequestJson<UploadResponse>(
-        `${API_ENDPOINT}/${upload_id}?part=${next_part_id}&file_id=${encodeURIComponent(next_part_hash)}`,
+        apiUrl(`/${upload_id}`, {
+            part: next_part_id,
+            file_id: next_part_hash,
+        }),
         {
             method: 'PATCH',
             body: JSON.stringify(finished_parts),
@@ -289,7 +313,7 @@ export async function finishUpload(
 ): Promise<UploadSignature> {
     console.debug(`[UPLOADS] Finalising upload ${upload_id}...`);
     const data = await apiRequestJson<UploadResponse>(
-        `${API_ENDPOINT}/${upload_id}?`,
+        apiUrl(`/${upload_id}`),
         {
             method: 'PATCH',
             body: JSON.stringify(parts),
@@ -306,7 +330,7 @@ export async function commitUpload(upload_id: string): Promise<void> {
     await retryRequest(
         () =>
             apiRequest(
-                `${API_ENDPOINT}/${upload_id}`,
+                apiUrl(`/${upload_id}`),
                 { method: 'PUT', headers: { ...headers() } },
                 `Committing upload ${upload_id}`,
             ),
