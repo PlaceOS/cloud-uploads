@@ -393,4 +393,55 @@ describe('chunked upload manager', () => {
             );
         });
     });
+
+    describe('query parameters', () => {
+        test('should add them to every PlaceOS call and to no blob storage call', async () => {
+            initUploads({
+                token: 'token',
+                query_params: { organisation_id: 'org-1' },
+                retries: 0,
+                worker_url: 'w.js',
+            });
+            const upload = await uploadFile(new File(['data'], 'a.mp4'));
+            await waitFor(upload, 'COMPLETED');
+
+            const api_calls = calls.filter((call) => call.url.startsWith(API));
+            // Create, sign a part, finalise and commit
+            expect(api_calls.map((call) => call.method)).toEqual([
+                'POST',
+                'PATCH',
+                'PATCH',
+                'PUT',
+            ]);
+            for (const call of api_calls) {
+                expect(call.url).toContain('organisation_id=org-1');
+            }
+            expect(partCalls()[0].url).toContain('part=1');
+            expect(blobCalls().length).toBeGreaterThan(0);
+            for (const call of blobCalls()) {
+                expect(call.url).not.toContain('organisation_id');
+            }
+        });
+
+        test('should resolve a getter on every request', async () => {
+            let organisation = 'org-1';
+            initUploads({
+                token: 'token',
+                query_params: () => ({ organisation_id: organisation }),
+                retries: 0,
+                worker_url: 'w.js',
+            });
+            const first = await uploadFile(new File(['data'], 'a.mp4'));
+            await waitFor(first, 'COMPLETED');
+
+            organisation = 'org-2';
+            calls = [];
+            create_body = { ...chunkedBody, upload_id: 'up-second' };
+            const second = await uploadFile(new File(['data'], 'b.mp4'));
+            await waitFor(second, 'COMPLETED');
+
+            const create = calls.find((call) => call.method === 'POST');
+            expect(create?.url).toBe(`${API}?organisation_id=org-2`);
+        });
+    });
 });
